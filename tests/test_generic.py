@@ -515,6 +515,164 @@ class TestCustomExcepthook:
             sys.excepthook = sys.__excepthook__
 
 
+class TestSensitiveFrameLocals:
+    def setup_method(self):
+        self.logger = logging.Logger("frame_locals_test")
+        self.handler = MockLoggingHandler()
+        self.logger.addHandler(self.handler)
+
+    def test_sensitive_redacted_in_trace_stack_locals(self):
+        """Sensitive values should be redacted in stack trace locals."""
+        def use_token(token):
+            headers = {'Authorization': f'Bearer {token}'}
+            return headers
+
+        wrapped = devlog.log_on_start(
+            logger=self.logger, trace_stack=True, capture_locals=True
+        )(use_token)
+        # Use a variable so the literal doesn't appear in the source line
+        secret = Sensitive("sk-1234-secret-token")
+        wrapped(secret)
+        debug_msg = self.handler.messages["debug"][0]
+        assert "sk-1234-secret-token" not in debug_msg
+
+    def test_sanitize_params_redacted_in_trace_stack_locals(self):
+        """sanitize_params values should be redacted in stack trace locals."""
+        def use_token(token):
+            return token
+
+        wrapped = devlog.log_on_start(
+            logger=self.logger, trace_stack=True, capture_locals=True,
+            sanitize_params={"token"}
+        )(use_token)
+        secret_key = "my-secret-key"
+        wrapped(secret_key)
+        debug_msg = self.handler.messages["debug"][0]
+        assert "my-secret-key" not in debug_msg
+
+    def test_sensitive_redacted_in_error_trace_locals(self):
+        """Sensitive values should be redacted in LogOnError traceback locals."""
+        def fail_with_token(token):
+            raise ValueError("boom")
+
+        wrapped = devlog.log_on_error(
+            logger=self.logger, reraise=False
+        )(fail_with_token)
+        secret = Sensitive("super-secret-xyz")
+        wrapped(secret)
+        error_msg = self.handler.messages["error"][0]
+        assert "super-secret-xyz" not in error_msg
+
+    def test_sensitive_redacted_in_log_on_end_trace(self):
+        """Sensitive values should be redacted in LogOnEnd stack trace locals."""
+        def process(token):
+            return "done"
+
+        wrapped = devlog.log_on_end(
+            logger=self.logger, trace_stack=True, capture_locals=True
+        )(process)
+        secret = Sensitive("end-secret-456")
+        wrapped(secret)
+        debug_msg = self.handler.messages["debug"][0]
+        assert "end-secret-456" not in debug_msg
+
+    def test_non_string_sensitive_redacted_by_name(self):
+        """Non-string Sensitive values (int, dict, etc.) are redacted by variable name in locals."""
+        def process(pin):
+            x = pin + 1
+            return x
+
+        wrapped = devlog.log_on_end(
+            logger=self.logger, trace_stack=True, capture_locals=True
+        )(process)
+        secret_pin = Sensitive(9182736)
+        wrapped(secret_pin)
+        debug_msg = self.handler.messages["debug"][0]
+        assert "9182736" not in debug_msg
+
+    def test_derived_string_redacted(self):
+        """f-string derived from sensitive is redacted (contains the secret content)."""
+        def fail(token):
+            header = f'Bearer {token}'
+            raise ValueError("boom")
+
+        wrapped = devlog.log_on_error(
+            logger=self.logger, reraise=False
+        )(fail)
+        secret = Sensitive("tk-derived-999")
+        wrapped(secret)
+        error_msg = self.handler.messages["error"][0]
+        assert "tk-derived-999" not in error_msg
+
+    def test_non_derived_value_not_redacted(self):
+        """Values computed from sensitive but not containing the secret are NOT redacted."""
+        def fail(token):
+            token_len = len(token)
+            raise ValueError("boom")
+
+        wrapped = devlog.log_on_error(
+            logger=self.logger, reraise=False, trace_stack=True
+        )(fail)
+        secret = Sensitive("tk-secret-abc")
+        wrapped(secret)
+        error_msg = self.handler.messages["error"][0]
+        # token_len should still be visible (doesn't contain the secret)
+        assert "token_len" in error_msg
+        assert "13" in error_msg
+        # but the token itself should be redacted
+        assert "tk-secret-abc" not in error_msg
+
+    def test_taint_tracks_into_containers(self):
+        """Sensitive values passed into lists/dicts are redacted by taint analysis."""
+        def process(token):
+            secrets_list = [token, "other"]
+            secrets_dict = {"auth": token, "host": "example.com"}
+            return True
+
+        wrapped = devlog.log_on_end(
+            logger=self.logger, trace_stack=True, capture_locals=True
+        )(process)
+        secret = Sensitive("container-secret-abc")
+        wrapped(secret)
+        debug_msg = self.handler.messages["debug"][0]
+        assert "container-secret-abc" not in debug_msg
+
+    def test_coincidence_not_redacted(self):
+        """A hardcoded variable with the same value but NOT in the dataflow should NOT be redacted."""
+        def fail(token):
+            # Same value but from LOAD_CONST, not from token
+            coincidence = ''.join(list('super-secret-value'))
+            raise ValueError("boom")
+
+        wrapped = devlog.log_on_error(
+            logger=self.logger, reraise=False, trace_stack=True
+        )(fail)
+        # Use a non-interned string to avoid CPython string interning
+        token_val = ''.join(list('super-secret-value'))
+        wrapped(Sensitive(token_val))
+        error_msg = self.handler.messages["error"][0]
+        # token param should be redacted
+        assert "token = '***'" in error_msg
+        # coincidence should NOT be redacted (not in dataflow from token)
+        assert "coincidence = 'super-secret-value'" in error_msg
+
+    def test_no_false_positive_on_unrelated_locals(self):
+        """Variables that don't contain the sensitive value should NOT be redacted."""
+        def fail(token, host):
+            raise ValueError("boom")
+
+        wrapped = devlog.log_on_error(
+            logger=self.logger, reraise=False
+        )(fail)
+        secret = Sensitive("my-token-xyz")
+        wrapped(secret, "example.com")
+        error_msg = self.handler.messages["error"][0]
+        # host should still be visible (doesn't contain the token)
+        assert "example.com" in error_msg
+        # but the token itself should be redacted
+        assert "my-token-xyz" not in error_msg
+
+
 class TestFrameHiding:
     def test_tracebackhide_on_sync_wrapper(self):
         """Verify __tracebackhide__ is set in wrapper functions."""

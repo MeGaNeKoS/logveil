@@ -1,5 +1,15 @@
 Change Log
 ==========
+2.1 (22/02/2026)
+----------------
+- Add stack trace locals redaction for Sensitive values and sanitize_params
+- Three-layer taint analysis: name-based, bytecode dataflow, and value checking
+  - Parameter variables redacted by name (works for any type)
+  - Derived variables (f-strings, containers) redacted via bytecode dataflow analysis
+  - Transformations that discard the secret (e.g. len()) preserved for debugging
+  - Coincidental same-value variables not falsely redacted
+- Update README with sanitization examples and async sample output
+
 2.0 (21/02/2026)
 ----------------
 - Add async/await support for decorators

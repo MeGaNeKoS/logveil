@@ -55,9 +55,14 @@ class LogOnStart(LoggingDecorator):
 
         self.log(logger, self.log_level, msg)
         if self.trace_stack:
+            sensitive_names, sensitive_objects = self._collect_sensitive_info(fn, args, kwargs)
+            tainted = self._find_tainted_vars(
+                traceback.walk_stack(None), sensitive_objects
+            ) if sensitive_objects else {}
             stack = traceback.StackSummary(
                 LoggingDecorator.get_stack_summary(self.include_decorator, capture_locals=self.capture_locals)
             )
+            self._sanitize_frame_locals(stack, sensitive_names, tainted)
             self.log(logger, logging.DEBUG, "".join(stack.format()).strip())
 
 
@@ -115,9 +120,14 @@ class LogOnEnd(LoggingDecorator):
 
         self.log(logger, self.log_level, msg)
         if self.trace_stack:
+            sensitive_names, sensitive_objects = self._collect_sensitive_info(fn, args, kwargs)
+            tainted = self._find_tainted_vars(
+                traceback.walk_stack(None), sensitive_objects
+            ) if sensitive_objects else {}
             stack = traceback.StackSummary(
                 LoggingDecorator.get_stack_summary(self.include_decorator, capture_locals=self.capture_locals)
             )
+            self._sanitize_frame_locals(stack, sensitive_names, tainted)
             self.log(logger, logging.DEBUG, "".join(stack.format()).strip())
 
 
@@ -180,7 +190,8 @@ class LogOnError(LoggingDecorator):
 
     def _do_logging(self, fn: FunctionType, *args: Any, **kwargs: Any) -> None:
         logger = self.get_logger(fn)
-        full_traceback = traceback.TracebackException(*sys.exc_info(), capture_locals=self.capture_locals)
+        exc_info = sys.exc_info()
+        full_traceback = traceback.TracebackException(*exc_info, capture_locals=self.capture_locals)
         custom_traceback = list(LoggingDecorator.get_stack_summary(
             self.include_decorator, capture_locals=self.capture_locals)
         )
@@ -191,6 +202,14 @@ class LogOnError(LoggingDecorator):
                 custom_traceback.append(frame)
 
         full_traceback.stack = traceback.StackSummary(custom_traceback)
+
+        sensitive_names, sensitive_objects = self._collect_sensitive_info(fn, args, kwargs)
+        tainted = {}
+        if sensitive_objects:
+            tainted.update(self._find_tainted_vars(traceback.walk_stack(None), sensitive_objects))
+            if exc_info[2]:
+                tainted.update(self._find_tainted_vars(traceback.walk_tb(exc_info[2]), sensitive_objects))
+        self._sanitize_frame_locals(full_traceback.stack, sensitive_names, tainted)
 
         extra = {self.callable_format_variable: fn,
                  self.exception_format_variable: "".join(list(full_traceback.format(chain=True))).strip()}

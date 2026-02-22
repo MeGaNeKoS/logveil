@@ -28,7 +28,8 @@ pip install python-devlog
 How to use
 ----------
 
-Add the decorator to your function. Depending on when you want to log, you can use:
+Add the decorator to your function. devlog will automatically write log messages to Python's
+standard logging system — they appear in your **terminal/console output**, not in your source code.
 
 ```python
 import logging
@@ -50,45 +51,131 @@ def divide(a, b):
 
 if __name__ == '__main__':
     add(1, b=2)
-    # INFO:__main__:Start func add with args (1,), kwargs {'b': 2}
-    # INFO:__main__:Successfully run func add with args (1,), kwargs {'b': 2}
-
     divide("abc", "def")
-    # ERROR:__main__:Error in func divide with args ('abc', 'def'), kwargs {}
-    # 	unsupported operand type(s) for /: 'str' and 'str'.
+```
+
+Running this script produces the following output in your terminal:
+
+```
+INFO:__main__:Start func add with args (1,), kwargs {'b': 2}
+INFO:__main__:Successfully run func add with args (1,), kwargs {'b': 2}
+ERROR:__main__:Error in func divide with args ('abc', 'def'), kwargs {}
+	unsupported operand type(s) for /: 'str' and 'str'.
 ```
 
 ### Async support
 
-All decorators work with async functions automatically:
+All decorators work with async functions automatically — no extra configuration needed:
+
+```python
+import asyncio
+import logging
+from devlog import log_on_start, log_on_end, log_on_error
+
+logging.basicConfig(level=logging.DEBUG)
+
+
+@log_on_start
+@log_on_end
+@log_on_error(reraise=False)
+async def fetch_data(url, timeout=30):
+    await asyncio.sleep(0.01)  # simulate async I/O
+    return {"status": "ok"}
+
+
+asyncio.run(fetch_data("https://api.example.com/data", timeout=10))
+```
+
+```
+INFO:__main__:Start func fetch_data with args ('https://api.example.com/data',), kwargs {'timeout': 10}
+INFO:__main__:Successfully run func fetch_data with args ('https://api.example.com/data',), kwargs {'timeout': 10}
+```
+
+`Sensitive` and `sanitize_params` work the same way with async functions:
 
 ```python
 @log_on_start
-@log_on_end
-@log_on_error
-async def fetch_data(url):
+async def connect(host, token):
     ...
+
+asyncio.run(connect("example.com", Sensitive("sk-secret-token")))
+# INFO:__main__:Start func connect with args ("'example.com'", '***'), kwargs {}
 ```
 
 ### Value sanitization
 
-Prevent sensitive values from appearing in logs using `Sensitive` or `sanitize_params`:
+Prevent sensitive values from appearing in logs using `Sensitive` or `sanitize_params`.
+
+Imagine you have an API client that passes a token into request headers:
 
 ```python
-from devlog import log_on_start, Sensitive
+import logging
+import requests
+from devlog import log_on_error, Sensitive
+
+logging.basicConfig(level=logging.DEBUG)
 
 
-# Option 1: Wrap the value — function receives the real value, logs show "***"
-@log_on_start
-def login(username, password):
-    ...
-
-login("admin", Sensitive("hunter2"))
-# INFO:__main__:Start func login with args ('admin', '***'), kwargs {}
+def call_api(url, headers):
+    response = requests.get(url, headers=headers)
+    response.raise_for_status()
+    return response.json()
 
 
-# Option 2: Auto-redact by parameter name
-@log_on_start(sanitize_params={"password", "token", "secret"})
+@log_on_error(trace_stack=True, reraise=False)
+def get_user_profile(api_url, token):
+    headers = {"Authorization": f"Bearer {token}"}
+    return call_api(api_url, headers)
+```
+
+Without `Sensitive`, when the request crashes, your token is exposed in the log message
+**and** in the stack trace locals:
+
+```python
+get_user_profile("https://api.example.com/user", "sk-1234-secret-token")
+```
+
+```
+ERROR:__main__:Error in func get_user_profile with args
+  ('https://api.example.com/user', 'sk-1234-secret-token'), kwargs {}
+                                    ^^^^^^^^^^^^^^^^^^^^
+                                    Token is visible!
+Traceback (most recent call last):
+  ...
+  File "app.py", line 15, in get_user_profile
+    return call_api(api_url, headers)
+    token = 'sk-1234-secret-token'                 <-- visible in locals!
+    headers = {'Authorization': 'Bearer sk-1234-secret-token'}
+  ...
+ConnectionError: ...
+```
+
+Wrap the value with `Sensitive` — the function receives the real value, but devlog redacts it
+from both the log message and stack trace locals:
+
+```python
+get_user_profile("https://api.example.com/user", Sensitive("sk-1234-secret-token"))
+```
+
+```
+ERROR:__main__:Error in func get_user_profile with args
+  ('https://api.example.com/user', '***'), kwargs {}
+                                    ^^^
+                                    Redacted!
+Traceback (most recent call last):
+  ...
+  File "app.py", line 15, in get_user_profile
+    return call_api(api_url, headers)
+    token = '***'                                  <-- redacted (parameter)
+    headers = '***'                                <-- redacted (derived, contains token)
+  ...
+ConnectionError: ...
+```
+
+You can also auto-redact by parameter name with `sanitize_params`:
+
+```python
+@log_on_start(sanitize_params={"token", "password", "secret"})
 def connect(host, token):
     ...
 
@@ -96,7 +183,98 @@ connect("example.com", "sk-abc123")
 # INFO:__main__:Start func connect with args ('example.com', '***'), kwargs {}
 ```
 
-`Sensitive` is a transparent proxy — the wrapped function receives the real value. Only devlog log output is redacted.
+#### How redaction works in stack traces
+
+devlog uses three-layer analysis to precisely redact sensitive values from stack trace locals
+while preserving useful debugging information:
+
+1. **Name-based:** The decorated function's parameter (e.g. `token`) is always redacted by name.
+   Works for any type — strings, ints, dicts, etc.
+2. **Bytecode dataflow:** devlog analyzes the function's bytecode to find which other local
+   variables were *derived* from the sensitive parameter.
+3. **Value check:** Among dataflow-tainted variables, only those whose runtime value actually
+   *contains* the secret data are redacted. Transformations that discard the secret (like `len()`)
+   are left visible.
+
+```python
+@log_on_error(trace_stack=True)
+def process(token):
+    header = f"Bearer {token}"       # derived, contains the secret
+    secrets = [token, "other"]       # container holding the object
+    token_len = len(token)           # derived, but value (14) doesn't contain secret
+    coincidence = "sk-1234-..."      # same value, but NOT derived from token
+    raise ValueError("boom")
+```
+
+```
+File "app.py", line 10, in process
+    raise ValueError("boom")
+    token = '***'                    <-- redacted (parameter name)
+    header = '***'                   <-- redacted (in dataflow + contains secret)
+    secrets = '***'                  <-- redacted (container holds the object)
+    token_len = 14                   <-- preserved (in dataflow, but 14 ≠ secret)
+    coincidence = 'sk-1234-...'      <-- preserved (not in dataflow from token)
+```
+
+### Stack trace with local variables
+
+When debugging, a plain traceback often isn't enough — you need to see what values caused the error.
+Use `trace_stack=True` to get a full stack trace with local variables captured at each frame:
+
+```python
+import logging
+from devlog import log_on_error
+
+logging.basicConfig(level=logging.DEBUG)
+
+
+def calculate_average(numbers):
+    total = sum(numbers)
+    count = len(numbers)
+    return total / count
+
+
+@log_on_error(trace_stack=True, reraise=False)
+def process_data(data):
+    filtered = [x for x in data if x is not None]
+    result = calculate_average(filtered)
+    return result
+
+
+process_data([None, None, None])
+```
+
+Without `trace_stack`, you only see the call chain:
+
+```
+ERROR:__main__:Error in func process_data ...
+Traceback (most recent call last):
+  File "demo.py", line 16, in process_data
+    result = calculate_average(filtered)
+  File "demo.py", line 10, in calculate_average
+    return total / count
+ZeroDivisionError: division by zero.
+```
+
+With `trace_stack=True`, each frame shows its local variables — so you can immediately
+see *why* it failed (`count = 0`, `filtered = []`):
+
+```
+ERROR:__main__:Error in func process_data ...
+Traceback (most recent call last):
+  File "demo.py", line 16, in process_data
+    result = calculate_average(filtered)
+    data = [None, None, None]
+    filtered = []
+  File "demo.py", line 10, in calculate_average
+    return total / count
+    count = 0
+    numbers = []
+    total = 0
+ZeroDivisionError: division by zero.
+```
+
+No need to add print statements or reproduce the bug — the log tells you everything.
 
 What devlog can do for you
 ---------------------------

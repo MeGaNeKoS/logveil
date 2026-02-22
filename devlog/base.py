@@ -1,4 +1,5 @@
 import asyncio
+import dis
 import inspect
 import logging
 import sys
@@ -178,6 +179,202 @@ class LoggingDecorator(WrapCallback):
         """Check if any args/kwargs contain Sensitive values."""
         return any(isinstance(a, Sensitive) for a in args) or \
                any(isinstance(v, Sensitive) for v in kwargs.values())
+
+    def _collect_sensitive_info(self, fn, args, kwargs):
+        """Collect sensitive parameter names and raw sensitive values.
+
+        Returns:
+            sensitive_names: dict mapping parameter name -> mask
+            sensitive_objects: list of (real_value, mask) for taint analysis
+        """
+        sensitive_names = {}
+        sensitive_objects = []
+
+        try:
+            bound = self.bind_param(fn, *args, **kwargs)
+        except TypeError:
+            bound = {}
+
+        for name, value in bound.items():
+            if isinstance(value, Sensitive):
+                sensitive_names[name] = value.mask
+                sensitive_objects.append((value.real_value, value.mask))
+
+        if self.sanitize_params:
+            for name in self.sanitize_params:
+                if name in bound:
+                    sensitive_names[name] = "***"
+                    sensitive_objects.append((unwrap_sensitive(bound[name]), "***"))
+
+        return sensitive_names, sensitive_objects
+
+    @staticmethod
+    def _get_bytecode_deps(code):
+        """Analyze bytecode to find local variable dependencies.
+
+        Returns {name: set_of_names_it_depends_on}. Conservative: may
+        over-approximate dependencies, which is acceptable since the value
+        check filters out false positives.
+        """
+        deps = {}
+        current_loads = set()
+
+        for instr in dis.get_instructions(code):
+            if instr.opname in ('LOAD_FAST', 'LOAD_FAST_CHECK',
+                                'LOAD_FAST_AND_CLEAR',
+                                'LOAD_DEREF', 'LOAD_CLOSURE'):
+                current_loads.add(instr.argval)
+            elif instr.opname in ('STORE_FAST', 'STORE_DEREF'):
+                name = instr.argval
+                if name not in deps:
+                    deps[name] = set()
+                deps[name].update(current_loads)
+                current_loads = set()
+
+        return deps
+
+    @staticmethod
+    def _transitive_closure(deps, seeds):
+        """Find all variable names transitively reachable from seeds via deps."""
+        result = set(seeds)
+        changed = True
+        while changed:
+            changed = False
+            for name, name_deps in deps.items():
+                if name not in result and name_deps & result:
+                    result.add(name)
+                    changed = True
+        return result
+
+    @staticmethod
+    def _value_holds_secret(val, sensitive_val):
+        """Check if val actually holds/contains the sensitive data.
+
+        Only used on variables already identified as being in the dataflow
+        from a tainted variable. Checks whether the actual runtime value
+        contains the secret content.
+        """
+        if isinstance(val, Sensitive):
+            val = val.real_value
+        if val is sensitive_val:
+            return True
+        if isinstance(val, str) and isinstance(sensitive_val, str):
+            return sensitive_val in val
+        if isinstance(val, (list, tuple)):
+            return any(LoggingDecorator._value_holds_secret(item, sensitive_val) for item in val)
+        if isinstance(val, dict):
+            return any(LoggingDecorator._value_holds_secret(v, sensitive_val) for v in val.values())
+        if isinstance(val, (set, frozenset)):
+            return any(LoggingDecorator._value_holds_secret(item, sensitive_val) for item in val)
+        return False
+
+    @staticmethod
+    def _is_identity_tainted(val, sensitive_val):
+        """Check if val holds the sensitive object via identity (`is`).
+
+        Checks the value itself and elements of containers.
+        """
+        if isinstance(val, Sensitive):
+            val = val.real_value
+        if val is sensitive_val:
+            return True
+        if isinstance(val, (list, tuple)):
+            return any(
+                (item.real_value if isinstance(item, Sensitive) else item) is sensitive_val
+                for item in val
+            )
+        if isinstance(val, dict):
+            return any(
+                (v.real_value if isinstance(v, Sensitive) else v) is sensitive_val
+                for v in val.values()
+            )
+        if isinstance(val, (set, frozenset)):
+            return any(
+                (item.real_value if isinstance(item, Sensitive) else item) is sensitive_val
+                for item in val
+            )
+        return False
+
+    @staticmethod
+    def _find_tainted_vars(frames_iter, sensitive_objects):
+        """Walk actual frame objects and find locals that should be redacted.
+
+        Uses three-layer analysis:
+        1. Identity: find locals holding the exact sensitive object (via `is`)
+        2. Bytecode dataflow: find locals derived from tainted variables
+        3. Value check: among flow-tainted locals, only redact those whose value
+           actually contains the sensitive data
+
+        This means:
+        - key = token          → redacted (identity: same object)
+        - header = f"Bearer {token}" → redacted (in dataflow + contains secret)
+        - token_len = len(token)     → NOT redacted (in dataflow but value doesn't contain secret)
+        - coincidence = "same-value" → NOT redacted (not in dataflow at all)
+
+        Returns dict mapping (filename, funcname, lineno) -> {var_name: mask}.
+        """
+        tainted = {}
+        for frame_obj, lineno in frames_iter:
+            var_masks = {}
+
+            # Layer 1: Identity — which locals hold the sensitive object?
+            identity_tainted = {}
+            for var_name, var_val in frame_obj.f_locals.items():
+                for sens_val, mask in sensitive_objects:
+                    if LoggingDecorator._is_identity_tainted(var_val, sens_val):
+                        identity_tainted[var_name] = mask
+                        break
+
+            # All identity-tainted vars are always redacted
+            var_masks.update(identity_tainted)
+
+            if identity_tainted:
+                # Layer 2: Bytecode dataflow — which other locals derive from tainted ones?
+                try:
+                    deps = LoggingDecorator._get_bytecode_deps(frame_obj.f_code)
+                    flow_tainted = LoggingDecorator._transitive_closure(deps, identity_tainted.keys())
+                except Exception:
+                    flow_tainted = set(identity_tainted.keys())
+
+                # Layer 3: Value check — among flow-tainted, only redact if value holds secret
+                for var_name in flow_tainted:
+                    if var_name in var_masks:
+                        continue
+                    if var_name not in frame_obj.f_locals:
+                        continue
+                    var_val = frame_obj.f_locals[var_name]
+                    for sens_val, mask in sensitive_objects:
+                        if LoggingDecorator._value_holds_secret(var_val, sens_val):
+                            var_masks[var_name] = mask
+                            break
+
+            if var_masks:
+                key = (frame_obj.f_code.co_filename, frame_obj.f_code.co_name, lineno)
+                tainted[key] = var_masks
+        return tainted
+
+    @staticmethod
+    def _sanitize_frame_locals(stack, sensitive_names, tainted_vars):
+        """Redact sensitive values in frame locals.
+
+        Uses two strategies:
+        - Name-based: any local variable whose name matches a sensitive param is fully masked.
+          Works for any type.
+        - Taint-based: variables identified by _find_tainted_vars as containing a sensitive
+          value (via object identity, equality, or container membership) are fully masked.
+        """
+        if not sensitive_names and not tainted_vars:
+            return
+        for frame in stack:
+            if not frame.locals:
+                continue
+            key = (frame.filename, frame.name, frame.lineno)
+            frame_tainted = tainted_vars.get(key, {})
+            for var_name in list(frame.locals):
+                if var_name in sensitive_names:
+                    frame.locals[var_name] = repr(sensitive_names[var_name])
+                elif var_name in frame_tainted:
+                    frame.locals[var_name] = repr(frame_tainted[var_name])
 
 
 # Register this file as internal
