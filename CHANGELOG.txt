@@ -1,5 +1,10 @@
 Change Log
 ==========
+2.1.1 (22/02/2026)
+------------------
+- Add cross-call-boundary taint propagation for multi-depth function chains
+  - Derived values (f-strings, mutations) passed to sub-functions are now tracked and redacted
+
 2.1 (22/02/2026)
 ----------------
 - Add stack trace locals redaction for Sensitive values and sanitize_params

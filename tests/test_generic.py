@@ -673,6 +673,37 @@ class TestSensitiveFrameLocals:
         assert "my-token-xyz" not in error_msg
 
 
+    def test_multi_depth_taint_propagation(self):
+        """Derived values passed across function call boundaries should be redacted."""
+        def send_request(auth_header):
+            full_header = f'X-Custom: {auth_header}'
+            request_id = len(auth_header)
+            raise ConnectionError('timeout')
+
+        def inner(key):
+            auth = f'Bearer {key}'
+            send_request(auth)
+
+        def outer(token):
+            inner(token)
+
+        wrapped = devlog.log_on_error(
+            trace_stack=True, logger=self.logger, reraise=False
+        )(outer)
+        secret = ''.join(list('sk-secret-9999'))
+        wrapped(Sensitive(secret))
+        error_msg = self.handler.messages["error"][0]
+        # All frames should redact sensitive-containing vars
+        assert "token = '***'" in error_msg
+        assert "key = '***'" in error_msg
+        assert "auth = '***'" in error_msg
+        assert "auth_header = '***'" in error_msg
+        assert "full_header = '***'" in error_msg
+        # len() result doesn't contain the secret — should be preserved
+        assert "request_id = " in error_msg
+        assert "sk-secret-9999" not in error_msg
+
+
 class TestFrameHiding:
     def test_tracebackhide_on_sync_wrapper(self):
         """Verify __tracebackhide__ is set in wrapper functions."""

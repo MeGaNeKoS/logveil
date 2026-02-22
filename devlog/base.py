@@ -299,17 +299,15 @@ class LoggingDecorator(WrapCallback):
     def _find_tainted_vars(frames_iter, sensitive_objects):
         """Walk actual frame objects and find locals that should be redacted.
 
-        Uses three-layer analysis:
+        Uses three-layer analysis per frame:
         1. Identity: find locals holding the exact sensitive object (via `is`)
-        2. Bytecode dataflow: find locals derived from tainted variables
-        3. Value check: among flow-tainted locals, only redact those whose value
-           actually contains the sensitive data
-
-        This means:
-        - key = token          → redacted (identity: same object)
-        - header = f"Bearer {token}" → redacted (in dataflow + contains secret)
-        - token_len = len(token)     → NOT redacted (in dataflow but value doesn't contain secret)
-        - coincidence = "same-value" → NOT redacted (not in dataflow at all)
+        2. Value propagation: if no identity match, check function parameters
+           for secret content — this propagates taint across call boundaries
+           when derived values (e.g. f-strings) are passed to other functions
+        3. Bytecode dataflow: analyze bytecode to find which other locals were
+           derived from tainted variables
+        4. Value check: among flow-tainted locals, only redact those whose
+           runtime value actually contains the secret data
 
         Returns dict mapping (filename, funcname, lineno) -> {var_name: mask}.
         """
@@ -328,15 +326,47 @@ class LoggingDecorator(WrapCallback):
             # All identity-tainted vars are always redacted
             var_masks.update(identity_tainted)
 
+            # Layer 2: Value propagation — if no identity match, check function
+            # parameters for secret content. This handles the case where a derived
+            # value (e.g. f-string) was passed to another function as a new object.
+            if not identity_tainted:
+                param_names = set()
+                code = frame_obj.f_code
+                # Function parameters are the first N local variable names
+                for i in range(code.co_argcount + code.co_kwonlyargcount):
+                    if i < len(code.co_varnames):
+                        param_names.add(code.co_varnames[i])
+                # Also handle *args and **kwargs
+                if code.co_flags & 0x04:  # CO_VARARGS
+                    idx = code.co_argcount + code.co_kwonlyargcount
+                    if idx < len(code.co_varnames):
+                        param_names.add(code.co_varnames[idx])
+                if code.co_flags & 0x08:  # CO_VARKEYWORDS
+                    idx = code.co_argcount + code.co_kwonlyargcount
+                    if code.co_flags & 0x04:
+                        idx += 1
+                    if idx < len(code.co_varnames):
+                        param_names.add(code.co_varnames[idx])
+
+                for var_name in param_names:
+                    if var_name not in frame_obj.f_locals:
+                        continue
+                    var_val = frame_obj.f_locals[var_name]
+                    for sens_val, mask in sensitive_objects:
+                        if LoggingDecorator._value_holds_secret(var_val, sens_val):
+                            identity_tainted[var_name] = mask
+                            var_masks[var_name] = mask
+                            break
+
             if identity_tainted:
-                # Layer 2: Bytecode dataflow — which other locals derive from tainted ones?
+                # Layer 3: Bytecode dataflow — which other locals derive from tainted ones?
                 try:
                     deps = LoggingDecorator._get_bytecode_deps(frame_obj.f_code)
                     flow_tainted = LoggingDecorator._transitive_closure(deps, identity_tainted.keys())
                 except Exception:
                     flow_tainted = set(identity_tainted.keys())
 
-                # Layer 3: Value check — among flow-tainted, only redact if value holds secret
+                # Layer 4: Value check — among flow-tainted, only redact if value holds secret
                 for var_name in flow_tainted:
                     if var_name in var_masks:
                         continue
