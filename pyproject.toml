@@ -3,7 +3,7 @@ requires = ["setuptools>=42.0", "wheel", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "python-devlog"
+name = "logveil"
 dynamic = ["version"]
 description = "No more logging in your code business logic with decorators"
 readme = "README.md"
@@ -25,15 +25,15 @@ classifiers = [
 keywords = ["clean code", "decorators", "logging"]
 
 [project.urls]
-Homepage = "https://github.com/MeGaNeKoS/devlog"
+Homepage = "https://github.com/MeGaNeKoS/logveil"
 
 [tool.setuptools]
-packages = ["devlog"]
+packages = ["logveil"]
 
 [tool.setuptools_scm]
 
 [tool.pytest.ini_options]
-addopts = "--cov=devlog"
+addopts = "--cov=logveil"
 testpaths = [
     "tests",
 ]

@@ -1,10 +1,10 @@
-[![GitHub latest version](https://img.shields.io/github/v/release/MeGaNeKoS/devlog?style=for-the-badge)](https://github.com/MeGaNeKoS/devlog/releases/latest)
-[![Tests](https://img.shields.io/github/actions/workflow/status/MeGaNeKoS/devlog/python-test.yml?label=Tests&style=for-the-badge)](https://github.com/MeGaNeKoS/devlog/actions/workflows/python-test.yml)
-[![Publish](https://img.shields.io/github/actions/workflow/status/MeGaNeKoS/devlog/python-publish.yml?label=Publish&style=for-the-badge)](https://github.com/MeGaNeKoS/devlog/actions/workflows/python-publish.yml)
-![Size](https://img.shields.io/github/repo-size/MeGaNeKoS/devlog?style=for-the-badge)
-![License](https://img.shields.io/github/license/MeGaNeKoS/devlog?style=for-the-badge)
+[![GitHub latest version](https://img.shields.io/github/v/release/MeGaNeKoS/logveil?style=for-the-badge)](https://github.com/MeGaNeKoS/logveil/releases/latest)
+[![Tests](https://img.shields.io/github/actions/workflow/status/MeGaNeKoS/logveil/python-test.yml?label=Tests&style=for-the-badge)](https://github.com/MeGaNeKoS/logveil/actions/workflows/python-test.yml)
+[![Publish](https://img.shields.io/github/actions/workflow/status/MeGaNeKoS/logveil/python-publish.yml?label=Publish&style=for-the-badge)](https://github.com/MeGaNeKoS/logveil/actions/workflows/python-publish.yml)
+![Size](https://img.shields.io/github/repo-size/MeGaNeKoS/logveil?style=for-the-badge)
+![License](https://img.shields.io/github/license/MeGaNeKoS/logveil?style=for-the-badge)
 
-devlog
+logveil
 =====
 
 No more logging in your code business logic with python decorators.
@@ -22,18 +22,18 @@ Installation
 ------------
 
 ```bash
-pip install python-devlog
+pip install logveil
 ```
 
 How to use
 ----------
 
-Add the decorator to your function. devlog will automatically write log messages to Python's
+Add the decorator to your function. logveil will automatically write log messages to Python's
 standard logging system — they appear in your **terminal/console output**, not in your source code.
 
 ```python
 import logging
-from devlog import log_on_start, log_on_end, log_on_error
+from logveil import log_on_start, log_on_end, log_on_error
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -70,7 +70,7 @@ All decorators work with async functions automatically — no extra configuratio
 ```python
 import asyncio
 import logging
-from devlog import log_on_start, log_on_end, log_on_error
+from logveil import log_on_start, log_on_end, log_on_error
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -111,7 +111,7 @@ Imagine you have an API client that passes a token into request headers:
 ```python
 import logging
 import requests
-from devlog import log_on_error, Sensitive
+from logveil import log_on_error, Sensitive
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -150,7 +150,7 @@ Traceback (most recent call last):
 ConnectionError: ...
 ```
 
-Wrap the value with `Sensitive` — the function receives the real value, but devlog redacts it
+Wrap the value with `Sensitive` — the function receives the real value, but logveil redacts it
 from both the log message and stack trace locals:
 
 ```python
@@ -185,12 +185,12 @@ connect("example.com", "sk-abc123")
 
 #### How redaction works in stack traces
 
-devlog uses three-layer analysis to precisely redact sensitive values from stack trace locals
+logveil uses three-layer analysis to precisely redact sensitive values from stack trace locals
 while preserving useful debugging information:
 
 1. **Name-based:** The decorated function's parameter (e.g. `token`) is always redacted by name.
    Works for any type — strings, ints, dicts, etc.
-2. **Bytecode dataflow:** devlog analyzes the function's bytecode to find which other local
+2. **Bytecode dataflow:** logveil analyzes the function's bytecode to find which other local
    variables were *derived* from the sensitive parameter.
 3. **Value check:** Among dataflow-tainted variables, only those whose runtime value actually
    *contains* the secret data are redacted. Transformations that discard the secret (like `len()`)
@@ -223,7 +223,7 @@ Use `trace_stack=True` to get a full stack trace with local variables captured a
 
 ```python
 import logging
-from devlog import log_on_error
+from logveil import log_on_error
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -276,12 +276,12 @@ ZeroDivisionError: division by zero.
 
 No need to add print statements or reproduce the bug — the log tells you everything.
 
-What devlog can do for you
+What logveil can do for you
 ---------------------------
 
 ### Decorators
 
-devlog provides three decorators:
+logveil provides three decorators:
 
 - **log_on_start**: Log when the function is called.
 - **log_on_end**: Log when the function finishes successfully.
@@ -295,7 +295,7 @@ arguments.
 
 ```python
 import logging
-from devlog import log_on_start
+from logveil import log_on_start
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -320,10 +320,10 @@ The following variables are available in the format string:
 
 | Default variable name | Description                                             | LogOnStart | LogOnEnd | LogOnError |
 |-----------------------|---------------------------------------------------------|------------|----------|------------|
-| callable              | The function object                                     | Yes        | Yes      | Yes        |
-| *args/kwargs*         | The arguments, key arguments passed to the function     | Yes        | Yes      | Yes        |
-| result                | The return value of the function                        | No         | Yes      | No         |
-| error                 | The error object if the function is finished with error | No         | No       | Yes        |
+| callable              | The function object                                     | Yes        | Yes        | Yes        |
+| *args/kwargs*         | The arguments, key arguments passed to the function     | Yes        | Yes        | Yes        |
+| result                | The return value of the function                        | No         | Yes        | No         |
+| error                 | The error object if the function is finished with error | No         | No         | Yes        |
 
 #### Base arguments
 
@@ -331,13 +331,13 @@ Available arguments in all decorators:
 
 | Argument                 | Description                                                                                                                                                                                   |
 |--------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| logger                   | The logger object. If no logger is given, devlog will create one with the module name where the function is defined. Default is `logging.getLogger(callable.__module__)`                       |
+| logger                   | The logger object. If no logger is given, logveil will create one with the module name where the function is defined. Default is `logging.getLogger(callable.__module__)`                       |
 | handler                  | A custom log handler object. Only available if no logger object is given.                                                                                                                     |
 | args_kwargs              | Set `True` to use `{args}`, `{kwargs}` format, or `False` to use function parameter names. Default `True`                                                                                    |
 | callable_format_variable | The format variable name for the callable. Default is `callable`                                                                                                                              |
 | trace_stack              | Set to `True` to get the full stack trace. Default is `False`                                                                                                                                 |
 | capture_locals           | Set to `True` to capture local variables in stack frames. Default is `False` (or `trace_stack` on log_on_error)                                                                               |
-| include_decorator        | Set to `True` to include devlog frames in the stack trace. Default is `False`                                                                                                                 |
+| include_decorator        | Set to `True` to include logveil frames in the stack trace. Default is `False`                                                                                                                 |
 | sanitize_params          | A set of parameter names to auto-redact in log messages. Default is `None`                                                                                                                    |
 
 #### log_on_start
@@ -372,12 +372,12 @@ Available arguments in all decorators:
 Override the default exception hook to write crash logs with local variable capture:
 
 ```python
-import devlog
+import logveil
 
-devlog.system_excepthook_overwrite()  # Overwrite the default exception hook
+logveil.system_excepthook_overwrite()  # Overwrite the default exception hook
 ```
 
-This replaces `sys.excepthook` with devlog's handler, which writes detailed crash information to a file.
+This replaces `sys.excepthook` with logveil's handler, which writes detailed crash information to a file.
 
 | Argument | Description                                                   |
 |----------|---------------------------------------------------------------|
