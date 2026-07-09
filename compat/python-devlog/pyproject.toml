@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "python-devlog"
-version = "1.0.0"
-description = "Compatibility package for python-devlog (renamed to logveil)"
+version = "2.2.0"
+description = "Deprecated compatibility shim for python-devlog (renamed to logveil). Use logveil instead."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
