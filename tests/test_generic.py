@@ -7,9 +7,9 @@ from unittest import TestCase
 
 import pytest
 
-import devlog
-from devlog.base import LoggingDecorator
-from devlog.sanitize import Sensitive, unwrap_sensitive, format_value
+import logveil
+from logveil.base import LoggingDecorator
+from logveil.sanitize import Sensitive, unwrap_sensitive, format_value
 
 
 def generic_func(arg1, arg2, kwarg1=None, kwarg2=None):
@@ -53,7 +53,7 @@ class TestDecorators(TestCase):
         self.logger.addHandler(self.log_handler)
 
     def test_log_on_start(self):
-        wrapped_function = devlog.log_on_start(args_kwargs=False,
+        wrapped_function = logveil.log_on_start(args_kwargs=False,
                                                logger=self.logger,
                                                message="Start func generic_func with "
                                                        "arg1 = {arg1}, arg2 = {arg2}, "
@@ -64,23 +64,23 @@ class TestDecorators(TestCase):
                       self.log_handler.messages["info"])
 
     def test_log_on_start_wo_parentheses(self):
-        wrapped_function_wo_parentheses = devlog.log_on_start(generic_func, logger=self.logger)
+        wrapped_function_wo_parentheses = logveil.log_on_start(generic_func, logger=self.logger)
         wrapped_function_wo_parentheses(3, 4)
         self.assertIn("Start func generic_func with args (3, 4), kwargs {}", self.log_handler.messages["info"])
 
     def test_log_on_start_w_parentheses(self):
-        wrapped_function_parentheses = devlog.log_on_start(logger=self.logger)(generic_func)
+        wrapped_function_parentheses = logveil.log_on_start(logger=self.logger)(generic_func)
         wrapped_function_parentheses(5, 6)
         self.assertIn("Start func generic_func with args (5, 6), kwargs {}", self.log_handler.messages["info"])
 
     def test_log_on_start_w_trace_stack(self):
-        wrapped_function = devlog.log_on_start(logger=self.logger,
+        wrapped_function = logveil.log_on_start(logger=self.logger,
                                                trace_stack=True)(generic_func)
         wrapped_function(1, 2)
         self.assertTrue(len(self.log_handler.messages["debug"]) > 0)
 
     def test_log_on_end(self):
-        wrapped_function = devlog.log_on_end(
+        wrapped_function = logveil.log_on_end(
             args_kwargs=False,
             logger=self.logger,
             message="Successfully run func generic_func with "
@@ -92,25 +92,25 @@ class TestDecorators(TestCase):
                       self.log_handler.messages["info"])
 
     def test_log_on_end_wo_parentheses(self):
-        wrapped_function_wo_parentheses = devlog.log_on_end(generic_func, logger=self.logger)
+        wrapped_function_wo_parentheses = logveil.log_on_end(generic_func, logger=self.logger)
         wrapped_function_wo_parentheses(1, 2)
         self.assertIn("Successfully run func generic_func with args (1, 2), kwargs {}",
                       self.log_handler.messages["info"])
 
     def test_log_on_end_w_parentheses(self):
-        wrapped_function_parentheses = devlog.log_on_end(logger=self.logger)(generic_func)
+        wrapped_function_parentheses = logveil.log_on_end(logger=self.logger)(generic_func)
         wrapped_function_parentheses(1, 2)
         self.assertIn("Successfully run func generic_func with args (1, 2), kwargs {}",
                       self.log_handler.messages["info"])
 
     def test_log_on_end_w_trace_stack(self):
-        wrapped_function = devlog.log_on_end(logger=self.logger,
+        wrapped_function = logveil.log_on_end(logger=self.logger,
                                              trace_stack=True)(generic_func)
         wrapped_function(1, 2)
         self.assertTrue(len(self.log_handler.messages["debug"]) > 0)
 
     def test_log_on_error(self):
-        wrapped_function = devlog.log_on_error(logger=self.logger, trace_stack=True)(generic_func)
+        wrapped_function = logveil.log_on_error(logger=self.logger, trace_stack=True)(generic_func)
         with pytest.raises(TypeError):
             wrapped_function(1, "abc")
 
@@ -118,7 +118,7 @@ class TestDecorators(TestCase):
         self.assertIn("generic_func", self.log_handler.messages["error"][0])
 
     def test_log_on_error_wo_parentheses(self):
-        wrapped_function_wo_parentheses = devlog.log_on_error(generic_func, logger=self.logger)
+        wrapped_function_wo_parentheses = logveil.log_on_error(generic_func, logger=self.logger)
         with pytest.raises(TypeError):
             wrapped_function_wo_parentheses(2, "abc")
 
@@ -126,7 +126,7 @@ class TestDecorators(TestCase):
         self.assertIn("generic_func", self.log_handler.messages["error"][0])
 
     def test_log_on_error_w_parentheses(self):
-        wrapped_function_parentheses = devlog.log_on_error(logger=self.logger)(generic_func)
+        wrapped_function_parentheses = logveil.log_on_error(logger=self.logger)(generic_func)
         with pytest.raises(TypeError):
             wrapped_function_parentheses(3, "abc")
 
@@ -134,7 +134,7 @@ class TestDecorators(TestCase):
         self.assertIn("generic_func", self.log_handler.messages["error"][0])
 
     def test_log_on_error_w_trace_stack(self):
-        wrapped_function = devlog.log_on_error(logger=self.logger,
+        wrapped_function = logveil.log_on_error(logger=self.logger,
                                                trace_stack=True)(generic_func)
         with pytest.raises(TypeError):
             wrapped_function(4, "abc")
@@ -293,7 +293,7 @@ class TestSanitizeParams:
         def login(username, password):
             return True
 
-        wrapped = devlog.log_on_start(
+        wrapped = logveil.log_on_start(
             logger=self.logger,
             args_kwargs=False,
             sanitize_params={"password"},
@@ -309,7 +309,7 @@ class TestSanitizeParams:
         def login(username, password):
             return True
 
-        wrapped = devlog.log_on_start(
+        wrapped = logveil.log_on_start(
             logger=self.logger,
             args_kwargs=False,
             message="login with username = {username}, password = {password}"
@@ -327,7 +327,7 @@ class TestSanitizeParams:
             received["password"] = password
             return True
 
-        wrapped = devlog.log_on_start(logger=self.logger)(capture)
+        wrapped = logveil.log_on_start(logger=self.logger)(capture)
         wrapped(Sensitive("real_secret"))
         assert received["password"] == "real_secret"
         assert not isinstance(received["password"], Sensitive)
@@ -336,7 +336,7 @@ class TestSanitizeParams:
         def process(token):
             return "ok"
 
-        wrapped = devlog.log_on_end(logger=self.logger)(process)
+        wrapped = logveil.log_on_end(logger=self.logger)(process)
         result = wrapped(Sensitive("my_token"))
         assert result == "ok"
         msg = self.handler.messages["info"][0]
@@ -346,7 +346,7 @@ class TestSanitizeParams:
         def fail(secret):
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(logger=self.logger, reraise=False)(fail)
+        wrapped = logveil.log_on_error(logger=self.logger, reraise=False)(fail)
         wrapped(Sensitive("top_secret"))
         msg = self.handler.messages["error"][0]
         # The args portion of the message should be redacted
@@ -364,7 +364,7 @@ class TestReraiseAndOnExceptions:
         def fail():
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(logger=self.logger, reraise=False)(fail)
+        wrapped = logveil.log_on_error(logger=self.logger, reraise=False)(fail)
         result = wrapped()  # Should not raise
         assert result is None
         assert len(self.handler.messages["error"]) == 1
@@ -373,7 +373,7 @@ class TestReraiseAndOnExceptions:
         def fail():
             raise TypeError("type error")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, on_exceptions=(ValueError,), reraise=False
         )(fail)
         # TypeError is not in on_exceptions, so it should not be logged but still suppressed...
@@ -387,7 +387,7 @@ class TestReraiseAndOnExceptions:
         def fail():
             raise ValueError("val error")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, on_exceptions=(ValueError,), reraise=False
         )(fail)
         wrapped()
@@ -404,8 +404,8 @@ class TestDuplicateExceptionLogging:
     def test_no_duplicate_logging_on_reraise(self):
         """When an exception is reraised through multiple decorators, it should only be logged once."""
 
-        @devlog.log_on_error(logger=self.logger)
-        @devlog.log_on_error(logger=self.logger)
+        @logveil.log_on_error(logger=self.logger)
+        @logveil.log_on_error(logger=self.logger)
         def nested_fail():
             raise ValueError("only once")
 
@@ -422,33 +422,33 @@ class TestAsyncSupport:
         self.logger.addHandler(self.handler)
 
     def test_async_log_on_start(self):
-        wrapped = devlog.log_on_start(logger=self.logger)(async_generic_func)
+        wrapped = logveil.log_on_start(logger=self.logger)(async_generic_func)
         result = asyncio.get_event_loop().run_until_complete(wrapped(1, 2))
         assert result == 3
         assert len(self.handler.messages["info"]) == 1
         assert "async_generic_func" in self.handler.messages["info"][0]
 
     def test_async_log_on_end(self):
-        wrapped = devlog.log_on_end(logger=self.logger)(async_generic_func)
+        wrapped = logveil.log_on_end(logger=self.logger)(async_generic_func)
         result = asyncio.get_event_loop().run_until_complete(wrapped(10, 20))
         assert result == 30
         assert len(self.handler.messages["info"]) == 1
 
     def test_async_log_on_error(self):
-        wrapped = devlog.log_on_error(logger=self.logger)(async_error_func)
+        wrapped = logveil.log_on_error(logger=self.logger)(async_error_func)
         with pytest.raises(TypeError):
             asyncio.get_event_loop().run_until_complete(wrapped(1, "abc"))
         assert len(self.handler.messages["error"]) == 1
 
     def test_async_preserves_coroutine(self):
-        wrapped = devlog.log_on_start(logger=self.logger)(async_generic_func)
+        wrapped = logveil.log_on_start(logger=self.logger)(async_generic_func)
         assert asyncio.iscoroutinefunction(wrapped)
 
     def test_async_sensitive_log_on_start(self):
         async def greet(name, token):
             return f"hi {name}"
 
-        wrapped = devlog.log_on_start(logger=self.logger)(greet)
+        wrapped = logveil.log_on_start(logger=self.logger)(greet)
         result = asyncio.get_event_loop().run_until_complete(wrapped("alice", Sensitive("secret_tok")))
         assert result == "hi alice"
         msg = self.handler.messages["info"][0]
@@ -458,7 +458,7 @@ class TestAsyncSupport:
         async def greet(name, token):
             return f"hi {name}"
 
-        wrapped = devlog.log_on_end(logger=self.logger)(greet)
+        wrapped = logveil.log_on_end(logger=self.logger)(greet)
         result = asyncio.get_event_loop().run_until_complete(wrapped("bob", Sensitive("secret_tok")))
         assert result == "hi bob"
         msg = self.handler.messages["info"][0]
@@ -468,7 +468,7 @@ class TestAsyncSupport:
         async def fail(secret):
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(logger=self.logger, reraise=False)(fail)
+        wrapped = logveil.log_on_error(logger=self.logger, reraise=False)(fail)
         asyncio.get_event_loop().run_until_complete(wrapped(Sensitive("top_secret")))
         msg = self.handler.messages["error"][0]
         assert "***" in msg
@@ -480,7 +480,7 @@ class TestCustomExcepthook:
             tmppath = f.name
 
         try:
-            devlog.system_excepthook_overwrite(out_file=tmppath)
+            logveil.system_excepthook_overwrite(out_file=tmppath)
             # Simulate an exception
             try:
                 raise RuntimeError("test crash")
@@ -502,7 +502,7 @@ class TestCustomExcepthook:
         """When the output file can't be written, it should print an error to stderr."""
         bad_path = "/nonexistent_dir_12345/crash.log"
         try:
-            devlog.system_excepthook_overwrite(out_file=bad_path)
+            logveil.system_excepthook_overwrite(out_file=bad_path)
             try:
                 raise RuntimeError("test crash")
             except RuntimeError:
@@ -527,7 +527,7 @@ class TestSensitiveFrameLocals:
             headers = {'Authorization': f'Bearer {token}'}
             return headers
 
-        wrapped = devlog.log_on_start(
+        wrapped = logveil.log_on_start(
             logger=self.logger, trace_stack=True, capture_locals=True
         )(use_token)
         # Use a variable so the literal doesn't appear in the source line
@@ -541,7 +541,7 @@ class TestSensitiveFrameLocals:
         def use_token(token):
             return token
 
-        wrapped = devlog.log_on_start(
+        wrapped = logveil.log_on_start(
             logger=self.logger, trace_stack=True, capture_locals=True,
             sanitize_params={"token"}
         )(use_token)
@@ -555,7 +555,7 @@ class TestSensitiveFrameLocals:
         def fail_with_token(token):
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, reraise=False
         )(fail_with_token)
         secret = Sensitive("super-secret-xyz")
@@ -568,7 +568,7 @@ class TestSensitiveFrameLocals:
         def process(token):
             return "done"
 
-        wrapped = devlog.log_on_end(
+        wrapped = logveil.log_on_end(
             logger=self.logger, trace_stack=True, capture_locals=True
         )(process)
         secret = Sensitive("end-secret-456")
@@ -582,7 +582,7 @@ class TestSensitiveFrameLocals:
             x = pin + 1
             return x
 
-        wrapped = devlog.log_on_end(
+        wrapped = logveil.log_on_end(
             logger=self.logger, trace_stack=True, capture_locals=True
         )(process)
         secret_pin = Sensitive(9182736)
@@ -596,7 +596,7 @@ class TestSensitiveFrameLocals:
             header = f'Bearer {token}'
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, reraise=False
         )(fail)
         secret = Sensitive("tk-derived-999")
@@ -610,7 +610,7 @@ class TestSensitiveFrameLocals:
             token_len = len(token)
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, reraise=False, trace_stack=True
         )(fail)
         secret = Sensitive("tk-secret-abc")
@@ -629,7 +629,7 @@ class TestSensitiveFrameLocals:
             secrets_dict = {"auth": token, "host": "example.com"}
             return True
 
-        wrapped = devlog.log_on_end(
+        wrapped = logveil.log_on_end(
             logger=self.logger, trace_stack=True, capture_locals=True
         )(process)
         secret = Sensitive("container-secret-abc")
@@ -644,7 +644,7 @@ class TestSensitiveFrameLocals:
             coincidence = ''.join(list('super-secret-value'))
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, reraise=False, trace_stack=True
         )(fail)
         # Use a non-interned string to avoid CPython string interning
@@ -661,7 +661,7 @@ class TestSensitiveFrameLocals:
         def fail(token, host):
             raise ValueError("boom")
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             logger=self.logger, reraise=False
         )(fail)
         secret = Sensitive("my-token-xyz")
@@ -687,7 +687,7 @@ class TestSensitiveFrameLocals:
         def outer(token):
             inner(token)
 
-        wrapped = devlog.log_on_error(
+        wrapped = logveil.log_on_error(
             trace_stack=True, logger=self.logger, reraise=False
         )(outer)
         secret = ''.join(list('sk-secret-9999'))
@@ -707,12 +707,12 @@ class TestSensitiveFrameLocals:
 class TestFrameHiding:
     def test_tracebackhide_on_sync_wrapper(self):
         """Verify __tracebackhide__ is set in wrapper functions."""
-        wrapped = devlog.log_on_start()(generic_func)
+        wrapped = logveil.log_on_start()(generic_func)
         # The wrapper function should have __tracebackhide__ in its code
-        # We can verify by checking that devlog frames are excluded from traces
+        # We can verify by checking that logveil frames are excluded from traces
         assert wrapped.__wrapped__ is generic_func
 
     def test_tracebackhide_on_async_wrapper(self):
-        wrapped = devlog.log_on_start()(async_generic_func)
+        wrapped = logveil.log_on_start()(async_generic_func)
         assert asyncio.iscoroutinefunction(wrapped)
         assert wrapped.__wrapped__ is async_generic_func
