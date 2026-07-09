@@ -83,6 +83,7 @@ jobs:
       uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
       with:
         repository-url: https://test.pypi.org/legacy/
+        skip-existing: true
 
   publish-python-devlog-testpypi:
     needs: publish-logveil-testpypi
@@ -101,6 +102,7 @@ jobs:
       uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
       with:
         repository-url: https://test.pypi.org/legacy/
+        skip-existing: true
 
   publish-logveil:
     needs: publish-python-devlog-testpypi
