@@ -35,7 +35,7 @@ def my_except_hook(exception_type: Type[BaseException],
                 )
                 f.write(message + "\n")
     except OSError as e:
-        print(f"devlog: Failed to write crash log to {_output_file}: {e}", file=sys.stderr)
+        print(f"logveil: Failed to write crash log to {_output_file}: {e}", file=sys.stderr)
 
 
 def system_excepthook_overwrite(out_file: Optional[str] = None) -> None:

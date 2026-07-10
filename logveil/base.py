@@ -22,27 +22,27 @@ class WrapCallback:
     """
 
     # default execute wrapped function
-    def _devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    def _logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         return fn(*args, **kwargs)
 
-    async def _async_devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    async def _async_logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         return await fn(*args, **kwargs)
 
     def __call__(self, fn: FunctionType) -> Callable[..., Any]:
         if asyncio.iscoroutinefunction(fn):
             @wraps(fn)
-            async def devlog_wrapper(*args: Any, **kwargs: Any) -> Any:
+            async def logveil_wrapper(*args: Any, **kwargs: Any) -> Any:
                 __tracebackhide__ = True
-                return await self._async_devlog_executor(fn, *args, **kwargs)
+                return await self._async_logveil_executor(fn, *args, **kwargs)
         else:
             @wraps(fn)
-            def devlog_wrapper(*args: Any, **kwargs: Any) -> Any:
+            def logveil_wrapper(*args: Any, **kwargs: Any) -> Any:
                 __tracebackhide__ = True
-                return self._devlog_executor(fn, *args, **kwargs)
+                return self._logveil_executor(fn, *args, **kwargs)
 
-        return devlog_wrapper
+        return logveil_wrapper
 
 
 class LoggingDecorator(WrapCallback):

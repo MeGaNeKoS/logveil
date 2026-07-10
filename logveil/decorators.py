@@ -34,19 +34,19 @@ class LogOnStart(LoggingDecorator):
             self.message = "Start func {{{cal_var}.__name__}} " \
                            "with args {{args}}, kwargs {{kwargs}}".format(cal_var=self.callable_format_variable)
 
-    def _devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    def _logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         self._do_logging(fn, *args, **kwargs)
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
-        return super()._devlog_executor(fn, *args, **kwargs)
+        return super()._logveil_executor(fn, *args, **kwargs)
 
-    async def _async_devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    async def _async_logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         self._do_logging(fn, *args, **kwargs)
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
-        return await super()._async_devlog_executor(fn, *args, **kwargs)
+        return await super()._async_logveil_executor(fn, *args, **kwargs)
 
     def _do_logging(self, fn: FunctionType, *args: Any, **kwargs: Any) -> None:
         logger = self.get_logger(fn)
@@ -94,21 +94,21 @@ class LogOnEnd(LoggingDecorator):
                            "with args {{args}}, kwargs {{kwargs}}".format(cal_var=self.callable_format_variable)
         self.result_format_variable = result_format_variable
 
-    def _devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    def _logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         original_args, original_kwargs = args, kwargs
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
-        result = super()._devlog_executor(fn, *args, **kwargs)
+        result = super()._logveil_executor(fn, *args, **kwargs)
         self._do_logging(fn, result, *original_args, **original_kwargs)
         return result
 
-    async def _async_devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    async def _async_logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         original_args, original_kwargs = args, kwargs
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
-        result = await super()._async_devlog_executor(fn, *args, **kwargs)
+        result = await super()._async_logveil_executor(fn, *args, **kwargs)
         self._do_logging(fn, result, *original_args, **original_kwargs)
         return result
 
@@ -168,23 +168,23 @@ class LogOnError(LoggingDecorator):
         self.exception_format_variable = exception_format_variable
         self.capture_locals = self.trace_stack or self.capture_locals
 
-    def _devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    def _logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         original_args, original_kwargs = args, kwargs
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
         try:
-            return super()._devlog_executor(fn, *args, **kwargs)
+            return super()._logveil_executor(fn, *args, **kwargs)
         except BaseException as e:
             self._on_error(fn, e, *original_args, **original_kwargs)
 
-    async def _async_devlog_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
+    async def _async_logveil_executor(self, fn: FunctionType, *args: Any, **kwargs: Any) -> Any:
         __tracebackhide__ = True
         original_args, original_kwargs = args, kwargs
         if self._has_sensitive(args, kwargs):
             args, kwargs = self._unwrap_args(args, kwargs)
         try:
-            return await super()._async_devlog_executor(fn, *args, **kwargs)
+            return await super()._async_logveil_executor(fn, *args, **kwargs)
         except BaseException as e:
             self._on_error(fn, e, *original_args, **original_kwargs)
 
@@ -220,9 +220,9 @@ class LogOnError(LoggingDecorator):
 
     def _on_error(self, fn: FunctionType, exception: BaseException, *args: Any, **kwargs: Any) -> None:
         __tracebackhide__ = True
-        if issubclass(exception.__class__, self.on_exceptions) and not hasattr(exception, "_devlog_logged"):
+        if issubclass(exception.__class__, self.on_exceptions) and not hasattr(exception, "_logveil_logged"):
             self._do_logging(fn, *args, **kwargs)
-            exception._devlog_logged = True
+            exception._logveil_logged = True
         if self.reraise:
             raise
 
